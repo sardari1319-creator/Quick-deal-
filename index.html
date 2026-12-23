@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101a35">
+<title>Photo Location App</title>
+<style>
+:root{--bg:#0b1224;--panel:#151f3b;--panel2:#1d2a4d;--text:#f4f6ff;--muted:#aeb9d5;--accent:#62a5ff;--good:#42c98a;--bad:#ff6b78}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(140deg,#0b1224,#101c39);color:var(--text);font:15px Arial,sans-serif;min-height:100vh}
+header{padding:18px 16px;background:#101a35;border-bottom:1px solid #29385f;position:sticky;top:0;z-index:2}
+h1{font-size:21px;margin:0}header p{margin:6px 0 0;color:var(--muted);font-size:12px}
+main{max-width:900px;margin:22px auto;padding:0 14px}.card{background:var(--panel);border:1px solid #29385f;border-radius:15px;padding:17px;margin:13px 0;box-shadow:0 8px 24px #0003}
+h2{font-size:18px;margin:0 0 14px}h3{font-size:15px;margin:0 0 8px}
+input,button,textarea{font:inherit}input,textarea{width:100%;padding:12px;margin:6px 0 12px;border-radius:9px;border:1px solid #40527e;background:#0e1831;color:white}
+button{border:0;border-radius:9px;padding:11px 14px;background:var(--accent);color:#06152b;font-weight:700;cursor:pointer;margin:4px 4px 4px 0}
+button.secondary{background:#344568;color:white}button.danger{background:#a93e50;color:white}button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:130px}
+.hidden{display:none!important}.muted{color:var(--muted);font-size:13px}.status{padding:10px;border-radius:9px;background:#202e50;margin:10px 0;white-space:pre-wrap}.good{color:var(--good)}.bad{color:var(--bad)}
+.item{padding:12px;background:var(--panel2);border-radius:10px;margin:9px 0}.item img{max-width:100%;max-height:260px;object-fit:contain;border-radius:8px;display:block;margin:8px 0}.pill{display:inline-block;padding:4px 8px;border-radius:20px;background:#33476f;font-size:12px}
+nav{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}nav button{flex:1}
+small{color:var(--muted)}label{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header><h1>Photo Location App</h1><p>Online photo access • Admin-managed users • Payment approval</p></header>
+<main>
+<div id="setupNotice" class="card">
+<h2>Firebase setup required</h2>
+<p class="muted">Paste your Firebase Web App configuration into the firebaseConfig object in this file, then deploy the required Cloud Functions and security rules. This page cannot connect to your project until those steps are completed.</p>
+</div>
+<div id="loginCard" class="card">
+<h2>Login</h2>
+<label>Email</label><input id="email" type="email" autocomplete="username" placeholder="Email address">
+<label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Password">
+<button id="loginBtn">Login</button>
+<div id="loginMsg" class="status">Enter your account details.</div>
+<p class="muted">Only an administrator can create user accounts. There is no public sign-up.</p>
+</div>
+<div id="appArea" class="hidden">
+<div class="card">
+<div class="row"><div><h2 id="welcome">Dashboard</h2><div class="muted" id="roleText"></div></div><div style="text-align:right"><button class="secondary" id="logoutBtn">Logout</button></div></div>
+<nav id="adminNav" class="hidden">
+<button data-view="usersView">Users</button><button data-view="photosView">Photos</button><button data-view="paymentsView">Payments</button>
+</nav>
+</div>
+<section id="usersView" class="hidden">
+<div class="card"><h2>Create user</h2>
+<div class="row"><div><label>Name</label><input id="newName" placeholder="User name"></div><div><label>Email</label><input id="newEmail" type="email" placeholder="User email"></div></div>
+<label>Temporary password (minimum 6 characters)</label><input id="newPassword" type="password" placeholder="Temporary password">
+<button id="createUserBtn">Create user</button><div id="userMsg" class="status"></div></div>
+<div class="card"><h2>Users</h2><div id="usersList" class="muted">Loading users…</div></div>
+</section>
+<section id="photosView" class="hidden">
+<div class="card"><h2>Upload photo</h2>
+<label>Photo name</label><input id="photoName" placeholder="Photo name">
+<label>Location / details</label><textarea id="photoLocation" rows="2" placeholder="Location and details"></textarea>
+<label>Price</label><input id="photoPrice" type="number" min="0" step="0.01" placeholder="Price">
+<label>Photo file</label><input id="photoFile" type="file" accept="image/*">
+<button id="uploadPhotoBtn">Upload photo</button><div id="photoMsg" class="status"></div></div>
+<div class="card"><h2>Photo library</h2><div id="adminPhotos">Loading photos…</div></div>
+</section>
+<section id="paymentsView" class="hidden">
+<div class="card"><h2>Payment requests</h2><div id="paymentsList">Loading payment requests…</div></div>
+</section>
+<section id="userView" class="hidden">
+<div class="card"><h2>Available photos</h2><div id="userPhotos">Loading photos…</div></div>
+<div class="card"><h2>My payment requests</h2><div id="myPayments">Loading…</div></div>
+</section>
+</div>
+<div id="globalMsg" class="status hidden"></div>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import { getDatabase, ref, get, set, update, remove, onValue } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
+import { getStorage, ref as storageRef, uploadBytes } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-storage.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js";
+
+/* PASTE YOUR REAL FIREBASE WEB APP CONFIG HERE */
+const firebaseConfig = {
+  apiKey: "AIzaSyDRSoEsZfAKEafAQJ2L2ln6Ki2UkJm6QMto",
+  authDomain: "chat-dd308.firebaseapp.com",
+  databaseURL: "https://chat-dd308-default-rtdb.firebaseio.com",
+  projectId: "chat-dd308",
+  storageBucket: "chat-dd308.firebasestorage.app",
+  messagingSenderId: "47859031866",
+  appId: "1:47859031866:web:d899565f96b02d9e5bba03",
+  measurementId: "G-Q1HWW9PF32"
+};
+
+const configReady = Object.values(firebaseConfig).every(v => typeof v === "string" && v && !v.startsWith("PASTE_"));
+const $ = id => document.getElementById(id);
+const show = (id, yes=true) => $(id).classList.toggle("hidden", !yes);
+const msg = (id, text, bad=false) => { $(id).textContent=text; $(id).className="status "+(bad?"bad":"good"); };
+let app, auth, db, storage, functions, currentUser=null, isAdmin=false, stopPhotos=null, stopUsers=null, stopPayments=null;
+let photoCache={};
+
+if (configReady) {
+  app = initializeApp(firebaseConfig);
+  auth = getAuth(app);
+  db = getDatabase(app);
+  storage = getStorage(app);
+  functions = getFunctions(app, "us-central1");
+} else {
+  $("setupNotice").classList.remove("hidden");
+  $("loginBtn").disabled=true;
+  msg("loginMsg","Firebase configuration is not filled in yet.",true);
+}
+
+const call = (name, data) => httpsCallable(functions, name)(data);
+const escapeHtml = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function stopListeners(){ [stopPhotos,stopUsers,stopPayments].forEach(fn=>{if(fn)fn()}); stopPhotos=stopUsers=stopPayments=null; }
+
+$("loginBtn").onclick=async()=>{
+  if(!configReady)return;
+  try{await signInWithEmailAndPassword(auth,$("email").value.trim(),$("password").value);msg("loginMsg","Login successful.");}
+  catch(e){msg("loginMsg",e.message,true);}
+};
+$("logoutBtn").onclick=()=>signOut(auth);
+$("createUserBtn").onclick=async()=>{
+  try{
+    const name=$("newName").value.trim(),email=$("newEmail").value.trim(),password=$("newPassword").value;
+    if(!email||password.length<6)throw new Error("Enter an email and a password of at least 6 characters.");
+    await call("adminCreateUser",{name,email,password});
+    $("newName").value=$("newEmail").value=$("newPassword").value="";
+    msg("userMsg","User created successfully.");
+  }catch(e){msg("userMsg",e.message,true);}
+};
+$("uploadPhotoBtn").onclick=async()=>{
+  try{
+    const file=$("photoFile").files[0], name=$("photoName").value.trim();
+    if(!file||!name)throw new Error("Enter a photo name and choose an image.");
+    if(file.size>12*1024*1024)throw new Error("Image must be smaller than 12 MB.");
+    const photoId=crypto.randomUUID(), path=`photos/${photoId}/original`;
+    const snap=await uploadBytes(storageRef(storage,path),file,{contentType:file.type});
+    await call("adminSavePhoto",{photoId,name,location:$("photoLocation").value.trim(),price:Number($("photoPrice").value||0),storagePath:path});
+    $("photoName").value=$("photoLocation").value=$("photoPrice").value="";$("photoFile").value="";
+    msg("photoMsg","Photo uploaded.");
+  }catch(e){msg("photoMsg",e.message,true);}
+};
+
+$("adminNav").addEventListener("click",e=>{
+  const view=e.target.dataset.view;if(!view)return;
+  ["usersView","photosView","paymentsView","userView"].forEach(id=>show(id,false));show(view,true);
+});
+async function loadAdminUsers(){
+  stopUsers=onValue(ref(db,"users"),snap=>{
+    const data=snap.val()||{};
+    $("usersList").innerHTML=Object.entries(data).map(([uid,u])=>`<div class="item"><b>${escapeHtml(u.name||u.email||uid)}</b><br><small>${escapeHtml(u.email||"")} • ${u.active===false?"Inactive":"Active"}</small><br><button class="secondary" data-status="${uid}" data-active="${u.active===false?"true":"false"}">${u.active===false?"Activate":"Deactivate"}</button><button class="danger" data-delete="${uid}">Delete</button></div>`).join("")||"No users yet.";
+  },e=>msg("globalMsg",e.message,true));
+  $("usersList").onclick=async e=>{
+    try{
+      if(e.target.dataset.status){await call("adminSetUserStatus",{uid:e.target.dataset.status,active:e.target.dataset.active==="true"});}
+      if(e.target.dataset.delete&&confirm("Delete this user?")){await call("adminDeleteUser",{uid:e.target.dataset.delete});}
+    }catch(err){msg("globalMsg",err.message,true);}
+  };
+}
+function photoCard(id,p,admin=false,unlocked=false){
+  const safeName=escapeHtml(p.name||"Photo"), loc=escapeHtml(p.location||""), price=Number(p.price||0);
+  const img=(admin||unlocked)?`<img data-photo-img="${escapeHtml(id)}" alt="${safeName}" style="display:none">`:"";
+  return `<div class="item"><b>${safeName}</b><p>${loc}</p><span class="pill">Price: ${price}</span>${img}${admin?`<p><button class="danger" data-photo-delete="${id}">Delete photo</button></p>`:`<p><button data-photo-pay="${id}" data-price="${price}">${unlocked?"Open photo":"Request access / Pay"}</button></p>`}</div>`;
+}
+function loadPhotos(){
+  stopPhotos=onValue(ref(db,"photos"),async snap=>{
+    photoCache=snap.val()||{};
+    $("adminPhotos").innerHTML=Object.entries(photoCache).map(([id,p])=>photoCard(id,p,true,true)).join("")||"No photos uploaded.";
+    const unlockSnap=await get(ref(db,`unlocks/${currentUser.uid}`));
+    const unlocked=unlockSnap.val()||{};
+    $("userPhotos").innerHTML=Object.entries(photoCache).map(([id,p])=>photoCard(id,p,false,unlocked[id]===true)).join("")||"No photos available.";
+    for (const [id] of Object.entries(photoCache)) {
+      if (isAdmin || unlocked[id] === true) { try { const result=await call("getPhotoAccessUrl",{photoId:id}); const img=document.querySelector(`[data-photo-img="${CSS.escape(id)}"]`); if(img){img.src=result.data.url;img.style.display="block";} } catch(err) { console.warn(err); } }
+    }
+  },e=>msg("globalMsg",e.message,true));
+  $("adminPhotos").onclick=async e=>{
+    const id=e.target.dataset.photoDelete;if(id&&confirm("Delete this photo?"))try{await call("adminDeletePhoto",{photoId:id});}catch(err){msg("globalMsg",err.message,true);}
+  };
+  $("userPhotos").onclick=async e=>{
+    const id=e.target.dataset.photoPay;if(!id)return;
+    const p=photoCache[id];
+    const unlocked=await get(ref(db,`unlocks/${currentUser.uid}/${id}`));
+    if(unlocked.val()===true){try{const result=await call("getPhotoAccessUrl",{photoId:id});window.open(result.data.url,"_blank","noopener");}catch(err){alert(err.message);}return;}
+    const file=document.createElement("input");file.type="file";file.accept="image/*";
+    file.onchange=async()=>{
+      try{
+        const proof=file.files[0];if(!proof)return;
+        if(proof.size>10*1024*1024)throw new Error("Proof image must be smaller than 10 MB.");
+        const paymentId=crypto.randomUUID(),path=`paymentProofs/${currentUser.uid}/${paymentId}`;
+        const uploaded=await uploadBytes(storageRef(storage,path),proof,{contentType:proof.type});
+        await call("submitPhotoPayment",{paymentId,photoId:id,price:Number(p.price||0),storagePath:path});
+        alert("Payment proof submitted. Admin approval is pending.");
+      }catch(err){alert(err.message);}
+    };file.click();
+  };
+}
+function loadAdminPayments(){
+  stopPayments=onValue(ref(db,"payments"),snap=>{
+    const payments=snap.val()||{};
+    $("paymentsList").innerHTML=Object.entries(payments).map(([id,p])=>`<div class="item"><b>${escapeHtml(p.photoId)}</b><p>User: ${escapeHtml(p.uid)} • Amount: ${Number(p.price||0)} • Status: ${escapeHtml(p.status)}</p>${p.storagePath?`<a href="#" data-proof-id="${id}">View payment proof</a>`:""}${p.status==="pending"?`<p><button data-approve="${id}">Approve</button><button class="danger" data-reject="${id}">Reject</button></p>`:""}</div>`).join("")||"No payment requests.";
+  },e=>msg("globalMsg",e.message,true));
+  $("paymentsList").onclick=async e=>{
+    try{if(e.target.dataset.proofId){e.preventDefault();const result=await call("getPaymentProofUrl",{paymentId:e.target.dataset.proofId});window.open(result.data.url,"_blank","noopener");}if(e.target.dataset.approve)await call("adminApprovePayment",{paymentId:e.target.dataset.approve});if(e.target.dataset.reject)await call("adminRejectPayment",{paymentId:e.target.dataset.reject});}
+    catch(err){msg("globalMsg",err.message,true);}
+  };
+}
+async function loadMyPayments(){
+  const snap=await get(ref(db,`paymentsByUser/${currentUser.uid}`));
+  const data=snap.val()||{};
+  $("myPayments").innerHTML=Object.values(data).map(p=>`<div class="item">Photo: ${escapeHtml(p.photoId)} • ${Number(p.price||0)} • <b>${escapeHtml(p.status)}</b></div>`).join("")||"No payment requests yet.";
+}
+if(configReady){
+  onAuthStateChanged(auth,async user=>{
+    stopListeners();currentUser=user;
+    if(!user){show("loginCard",true);show("appArea",false);return;}
+    try{
+      const token=await user.getIdTokenResult(true);
+      isAdmin=token.claims.admin===true;
+      const profile=await get(ref(db,`users/${user.uid}`));
+      if(!isAdmin&&(!profile.exists()||profile.val().active===false)){await signOut(auth);msg("loginMsg","Account is inactive or not registered.",true);return;}
+      show("loginCard",false);show("appArea",true);show("adminNav",isAdmin);
+      $("welcome").textContent="Welcome "+(user.displayName||user.email);
+      $("roleText").textContent=isAdmin?"Administrator dashboard":"User dashboard";
+      ["usersView","photosView","paymentsView","userView"].forEach(id=>show(id,false));
+      if(isAdmin){show("usersView",true);loadAdminUsers();loadPhotos();loadAdminPayments();}
+      else{show("userView",true);loadPhotos();await loadMyPayments();}
+    }catch(e){msg("globalMsg",e.message,true);}
+  });
+}
+</script>
+</body>
+</html>
